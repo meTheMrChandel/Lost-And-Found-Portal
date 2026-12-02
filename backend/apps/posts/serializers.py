@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.posts.models import Category, Post, PostImage, AbuseReport
+from apps.posts.models import Category, Claim, HandoverOffice, Post, PostImage, AbuseReport
 
 
 def _form_fields(data) -> dict:
@@ -30,6 +30,14 @@ class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["slug", "name", "icon", "order", "is_sensitive"]
+
+
+class HandoverOfficeSerializer(serializers.ModelSerializer):
+    """An administration office where found items are handed in and collected."""
+
+    class Meta:
+        model = HandoverOffice
+        fields = ["id", "name", "location", "hours", "phone"]
 
 
 class PostImageSerializer(serializers.ModelSerializer):
@@ -115,6 +123,7 @@ class LostPostListSerializer(serializers.ModelSerializer):
     category = serializers.SlugRelatedField(slug_field="slug", read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
     images = PostImageSerializer(many=True, read_only=True)
+    handover_office = HandoverOfficeSerializer(read_only=True)
 
     class Meta:
         model = Post
@@ -128,6 +137,8 @@ class LostPostListSerializer(serializers.ModelSerializer):
             "last_seen_place",
             "last_seen_time",
             "reward_amount",
+            "custody_location",
+            "handover_office",
             "admin_remarks",
             "images",
             "created_at",
@@ -149,6 +160,7 @@ class LostPostDetailSerializer(serializers.ModelSerializer):
         source="author.registration_number", read_only=True
     )
     hidden_proof = serializers.SerializerMethodField()
+    handover_office = HandoverOfficeSerializer(read_only=True)
 
     class Meta:
         model = Post
@@ -164,6 +176,7 @@ class LostPostDetailSerializer(serializers.ModelSerializer):
             "hidden_proof",
             "reward_amount",
             "custody_location",
+            "handover_office",
             "inform_admin_privately",
             "status",
             "admin_remarks",
@@ -263,6 +276,12 @@ class FoundPostCreateSerializer(serializers.ModelSerializer):
         default=False,
         help_text="If true, item is visible only to campus administrators.",
     )
+    handover_office = serializers.PrimaryKeyRelatedField(
+        queryset=HandoverOffice.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        help_text="The administration office the item is (or will be) handed in at.",
+    )
     qr_uuid = serializers.UUIDField(
         write_only=True,
         required=False,
@@ -280,6 +299,7 @@ class FoundPostCreateSerializer(serializers.ModelSerializer):
             "last_seen_place",
             "last_seen_time",
             "custody_location",
+            "handover_office",
             "inform_admin_privately",
             "qr_uuid",
             "status",
@@ -354,6 +374,7 @@ class PublicFeedPostSerializer(serializers.ModelSerializer):
     author_registration_number = serializers.CharField(
         source="author.registration_number", read_only=True
     )
+    handover_office = HandoverOfficeSerializer(read_only=True)
 
     class Meta:
         model = Post
@@ -368,6 +389,7 @@ class PublicFeedPostSerializer(serializers.ModelSerializer):
             "last_seen_time",
             "reward_amount",
             "custody_location",
+            "handover_office",
             "images",
             "author_name",
             "author_registration_number",
@@ -392,3 +414,47 @@ class AbuseReportCreateSerializer(serializers.ModelSerializer):
             if AbuseReport.objects.filter(post=post, reporter=request.user).exists():
                 raise serializers.ValidationError("You have already reported this post for review.")
         return attrs
+
+
+# ─── Claims ───────────────────────────────────────────────────────────────────
+
+class ClaimCreateSerializer(serializers.ModelSerializer):
+    """A student claiming a live post: the item is theirs, or they found it."""
+
+    message = serializers.CharField(
+        min_length=10,
+        max_length=2000,
+        help_text="Why the item is yours (marks, contents, where you lost it), or where and when you found it.",
+    )
+    contact_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+
+    class Meta:
+        model = Claim
+        fields = ["message", "contact_phone"]
+
+
+class MyClaimSerializer(serializers.ModelSerializer):
+    """A claimant's view of their own claim: never shows the other person's details."""
+
+    post_id = serializers.UUIDField(source="post.id", read_only=True)
+    post_title = serializers.CharField(source="post.title", read_only=True)
+    post_type = serializers.CharField(source="post.post_type", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    office = HandoverOfficeSerializer(read_only=True)
+
+    class Meta:
+        model = Claim
+        fields = [
+            "id",
+            "post_id",
+            "post_title",
+            "post_type",
+            "message",
+            "status",
+            "status_display",
+            "office",
+            "admin_note",
+            "created_at",
+            "updated_at",
+            "resolved_at",
+        ]

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { nowForDateTimeInput } from "@/lib/datetime";
 import { apiClient, getErrorMessage } from "@/lib/api";
-import { Category } from "@/types/post";
+import { Category, HandoverOffice } from "@/types/post";
 import Logo from "@/components/Logo";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import HeaderAccount from "@/components/HeaderAccount";
@@ -42,7 +42,10 @@ function ReportFoundContent() {
   // the clock here cannot cause a hydration mismatch
   const [lastSeenTime, setLastSeenTime] = useState(nowForDateTimeInput);
   const [maxDate] = useState(nowForDateTimeInput);
-  const [custodyLocation, setCustodyLocation] = useState<string>("finder");
+  // Found items are returned through an administration office: which one, and is it there yet
+  const [offices, setOffices] = useState<HandoverOffice[]>([]);
+  const [officeId, setOfficeId] = useState<number | null>(null);
+  const [handedIn, setHandedIn] = useState(false);
   const [informAdminPrivately, setInformAdminPrivately] = useState(false);
   const [images, setImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
@@ -68,6 +71,12 @@ function ReportFoundContent() {
         console.error("Failed to load categories", err);
       });
   }, [presetCategory]);
+
+  useEffect(() => {
+    apiClient<{ data?: HandoverOffice[] }>("/posts/offices/")
+      .then((res) => setOffices(res.data ?? []))
+      .catch((err) => console.error("Failed to load offices", err));
+  }, []);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -107,6 +116,10 @@ function ReportFoundContent() {
       setError("Please fill in all required fields.");
       return;
     }
+    if (officeId === null) {
+      setError("Choose the administration office you'll hand the item in at.");
+      return;
+    }
 
     setSubmitting(true);
 
@@ -117,7 +130,8 @@ function ReportFoundContent() {
       formData.append("description", description.trim());
       formData.append("last_seen_place", lastSeenPlace.trim());
       formData.append("last_seen_time", new Date(lastSeenTime).toISOString());
-      formData.append("custody_location", custodyLocation);
+      formData.append("custody_location", handedIn ? "admin_office" : "finder");
+      formData.append("handover_office", String(officeId));
       formData.append("inform_admin_privately", String(informAdminPrivately));
       if (qrUuid) formData.append("qr_uuid", qrUuid);
 
@@ -345,50 +359,73 @@ function ReportFoundContent() {
           {/* Section 3: Custody & Privacy Settings (Phase 5 Feature) */}
           <div className="p-6 sm:p-8 rounded-3xl bg-white border border-[#E2DDD2] shadow-sm flex flex-col gap-6">
             <h2 className="font-serif text-xl font-bold text-[#1C1C1E]">
-              3. Custody & Privacy
+              3. Handover Office & Privacy
             </h2>
 
-            {/* Custody Location Options */}
+            <p className="text-xs text-[#6B7280] -mt-3">
+              Found items are returned through the campus administration. Hand the item in at one of these
+              offices; the owner collects it there once an admin has checked it&apos;s theirs.
+            </p>
+
+            {/* Handover office */}
             <div>
               <label className="block text-xs font-bold uppercase text-[#1C1C1E] mb-2">
-                Where is the item currently kept?
+                Administration office <span className="text-[#D94F3B]">*</span>
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
-                  {
-                    key: "finder",
-                    title: "With Finder (You)",
-                    desc: "You are safely holding it until owner claims it.",
-                  },
-                  {
-                    key: "admin_office",
-                    title: "Admin Office",
-                    desc: "Handed over to staff in Student Affairs / Admin.",
-                  },
-                  {
-                    key: "security_office",
-                    title: "Security Office",
-                    desc: "Handed over to campus security main gate post.",
-                  },
-                ].map((item) => (
-                  <button
-                    type="button"
-                    key={item.key}
-                    onClick={() => setCustodyLocation(item.key)}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                      custodyLocation === item.key
-                        ? "border-[#047857] bg-[#047857]/5 ring-1 ring-[#047857]"
-                        : "border-[#E2DDD2] bg-[#FAF7F2] hover:border-[#1C1C1E]/30"
-                    }`}
-                  >
-                    <span className="font-bold text-xs text-[#1C1C1E] block mb-1">
-                      {item.title}
-                    </span>
-                    <span className="text-[11px] text-[#6B7280] block">
-                      {item.desc}
-                    </span>
-                  </button>
-                ))}
+              {offices.length === 0 ? (
+                <p className="text-xs text-[#6B7280]">Loading offices...</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {offices.map((office) => (
+                    <button
+                      type="button"
+                      key={office.id}
+                      onClick={() => setOfficeId(office.id)}
+                      className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                        officeId === office.id
+                          ? "border-[#047857] bg-[#047857]/5 ring-1 ring-[#047857]"
+                          : "border-[#E2DDD2] bg-[#FAF7F2] hover:border-[#1C1C1E]/30"
+                      }`}
+                    >
+                      <span className="font-bold text-xs text-[#1C1C1E] block mb-1">{office.name}</span>
+                      {office.location && (
+                        <span className="text-[11px] text-[#6B7280] block">{office.location}</span>
+                      )}
+                      {office.hours && (
+                        <span className="text-[11px] text-[#6B7280] block">{office.hours}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Already handed in? */}
+            <div>
+              <label className="block text-xs font-bold uppercase text-[#1C1C1E] mb-2">
+                Have you handed it in yet?
+              </label>
+              <div className="flex flex-wrap gap-4 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="handedIn"
+                    checked={!handedIn}
+                    onChange={() => setHandedIn(false)}
+                    className="accent-[#047857]"
+                  />
+                  Not yet, I&apos;ll hand it in there
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="handedIn"
+                    checked={handedIn}
+                    onChange={() => setHandedIn(true)}
+                    className="accent-[#047857]"
+                  />
+                  Yes, it&apos;s already at the office
+                </label>
               </div>
             </div>
 

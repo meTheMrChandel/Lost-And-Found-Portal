@@ -274,3 +274,155 @@ def notify_owner_sticker_scanned(item, scanned_by) -> None:
         ),
         data={"item_id": str(item.id), "event": "sticker_scanned"},
     )
+
+
+# ─── Claims ───────────────────────────────────────────────────────────────────
+
+def claim_parties(claim):
+    """(owner, finder) of the item a claim is about: on a found post the claimant is the owner."""
+    post = claim.post
+    if post.post_type == post.PostType.FOUND:
+        return claim.claimant, post.author
+    return post.author, claim.claimant
+
+
+def _describe_person(user, phone: str = "") -> str:
+    if user is None:
+        return "  (account deleted)"
+    lines = [
+        f"  Name: {user.full_name or '-'}",
+        f"  Registration no.: {user.registration_number or '-'}",
+        f"  Email: {user.email}",
+        f"  Phone: {phone or user.phone or 'not given'}",
+    ]
+    extra = ", ".join(v for v in (user.department, user.program_year, user.hostel) if v)
+    if extra:
+        lines.append(f"  Department / year / hostel: {extra}")
+    return "\n".join(lines)
+
+
+def _claim_data(claim) -> dict:
+    return {"claim_id": str(claim.id), "post_id": str(claim.post_id), "event": "claim"}
+
+
+def notify_admins_new_claim(claim) -> None:
+    """Every admin gets the full claim, in-app and by email, so they can arrange the handover."""
+    post = claim.post
+    is_found = post.post_type == post.PostType.FOUND
+    claimant = claim.claimant
+    who = (claimant.full_name or claimant.email) if claimant else "A student"
+    says = "says this found item is theirs" if is_found else "says they found this lost item"
+    when = timezone.localtime(post.last_seen_time).strftime("%d %b %Y, %I:%M %p")
+
+    report = [
+        f"  Item: {post.title} ({post.category.name})",
+        f"  Description: {post.description}",
+        f"  {'Found at' if is_found else 'Last seen at'}: {post.last_seen_place}, {when}",
+    ]
+    if is_found:
+        if post.handover_office:
+            report.append(f"  Handover office chosen by finder: {post.handover_office.full_label}")
+        report.append(f"  Custody: {post.get_custody_location_display() or 'not given'}")
+    elif post.reward_amount:
+        report.append(f"  Reward offered: ₹{post.reward_amount}")
+
+    body = (
+        f'{who} {says}: "{post.title}".\n\n'
+        f"Claimant:\n{_describe_person(claimant, claim.contact_phone)}\n\n"
+        f"Their message:\n{claim.message}\n\n"
+        f"The {'found' if is_found else 'lost'} report:\n" + "\n".join(report) + "\n\n"
+        f"{'Finder' if is_found else 'Owner'} who reported it:\n{_describe_person(post.author)}\n\n"
+        "Open Claims in the admin portal to send both of them to a handover office."
+    )
+    admins = User.objects.filter(is_staff=True, is_active=True, is_banned=False)
+    if claimant is not None:
+        admins = admins.exclude(pk=claimant.pk)
+    for admin in admins:
+        create_notification(
+            recipient=admin,
+            notif_type=NotifType.CLAIM,
+            title=f'New claim on "{post.title}"',
+            body=body,
+            data=_claim_data(claim),
+        )
+
+
+def notify_claimant_received(claim) -> None:
+    if claim.claimant is None:
+        return
+    create_notification(
+        recipient=claim.claimant,
+        notif_type=NotifType.CLAIM,
+        title="Your claim was sent to the admins",
+        body=(
+            f'An admin will review your claim on "{claim.post.title}" and tell you which '
+            "administration office to go to for the handover."
+        ),
+        data=_claim_data(claim),
+        send_email_copy=False,
+    )
+
+
+def notify_claim_directed(claim) -> None:
+    """Send the owner and the finder to the office the admin chose."""
+    title = claim.post.title
+    office = claim.office.full_label
+    note = f"\n\nAdmin note: {claim.admin_note}" if claim.admin_note else ""
+    owner, finder = claim_parties(claim)
+    if owner is not None:
+        create_notification(
+            recipient=owner,
+            notif_type=NotifType.HANDOVER_READY,
+            title=f'Collect "{title}" at {claim.office.name}',
+            body=(
+                f'An admin arranged the handover of "{title}" at {office}. Bring your institute ID card: '
+                f"the office checks the item is yours before handing it over.{note}"
+            ),
+            data=_claim_data(claim),
+        )
+    if finder is not None:
+        create_notification(
+            recipient=finder,
+            notif_type=NotifType.HANDOVER_READY,
+            title=f'Hand "{title}" in at {claim.office.name}',
+            body=(
+                f'An admin arranged the handover of "{title}" at {office}. If you still have the item, '
+                f"please hand it in there; the office will give it to its owner.{note}"
+            ),
+            data=_claim_data(claim),
+        )
+
+
+def notify_claim_handed_over(claim) -> None:
+    title = claim.post.title
+    where = f" at {claim.office.name}" if claim.office else ""
+    owner, finder = claim_parties(claim)
+    if owner is not None:
+        create_notification(
+            recipient=owner,
+            notif_type=NotifType.CLAIM,
+            title="Item handed over: case resolved",
+            body=f'"{title}" was handed over to you{where}. The case is resolved and removed from the public feed.',
+            data=_claim_data(claim),
+        )
+    if finder is not None:
+        create_notification(
+            recipient=finder,
+            notif_type=NotifType.CLAIM,
+            title="Thank you: the item reached its owner",
+            body=f'"{title}" was handed over to its owner{where}. The case is resolved and removed from the public feed.',
+            data=_claim_data(claim),
+        )
+
+
+def notify_claim_rejected(claim) -> None:
+    if claim.claimant is None:
+        return
+    note = f"\n\nAdmin note: {claim.admin_note}" if claim.admin_note else ""
+    create_notification(
+        recipient=claim.claimant,
+        notif_type=NotifType.CLAIM,
+        title="Your claim was not accepted",
+        body=f'Your claim on "{claim.post.title}" was closed.{note}',
+        data=_claim_data(claim),
+    )

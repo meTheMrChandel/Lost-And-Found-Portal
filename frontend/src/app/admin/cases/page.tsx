@@ -181,7 +181,7 @@ function CaseQueue({
       label = "MORE INFO REQUESTED";
     } else if (status === "RETURNED") {
       badgeClass = "bg-[#047857] text-white";
-      label = "RETURNED TO OWNER";
+      label = "RESOLVED";
     } else if (status === "REJECTED") {
       badgeClass = "bg-[#D94F3B]/15 text-[#D94F3B]";
       label = "REJECTED";
@@ -307,7 +307,7 @@ function CaseQueue({
           { key: "PENDING", label: "Pending Review" },
           { key: "APPROVED", label: "Approved / Live" },
           { key: "INFO_REQUESTED", label: "Info Needed" },
-          { key: "RETURNED", label: "Returned" },
+          { key: "RETURNED", label: "Resolved" },
           { key: "REJECTED", label: "Rejected" },
           { key: "HIDDEN", label: "Hidden" },
         ].map((tab) => (

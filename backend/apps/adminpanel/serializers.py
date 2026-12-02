@@ -6,9 +6,9 @@ from rest_framework import serializers
 from django.utils import timezone
 from apps.adminpanel.models import AdminInvite, PostAuditLog
 from apps.accounts.models import User, validate_iitrpr_email
-from apps.posts.models import Post, PostImage, Category, AbuseReport
+from apps.posts.models import Post, PostImage, Category, AbuseReport, Claim, HandoverOffice
 from apps.posts.lifecycle import sla_cutoff
-from apps.posts.serializers import PostImageSerializer
+from apps.posts.serializers import HandoverOfficeSerializer, PostImageSerializer
 
 
 class AdminInviteCreateSerializer(serializers.Serializer):
@@ -155,6 +155,7 @@ class AdminPostDetailSerializer(serializers.ModelSerializer):
     reviewed_by_email = serializers.EmailField(source="reviewed_by.email", read_only=True)
     assigned_to_email = serializers.EmailField(source="assigned_to.email", read_only=True, default=None)
     audit_history = serializers.SerializerMethodField()
+    handover_office = HandoverOfficeSerializer(read_only=True)
 
     # The registered valuable a found report was started from (QR sticker scan), with its owner
     registered_item = serializers.SerializerMethodField()
@@ -185,6 +186,7 @@ class AdminPostDetailSerializer(serializers.ModelSerializer):
             "hidden_proof",
             "reward_amount",
             "custody_location",
+            "handover_office",
             "inform_admin_privately",
             "status",
             "admin_remarks",
@@ -267,3 +269,85 @@ class AbuseReportSerializer(serializers.ModelSerializer):
             "resolved_by_email",
             "created_at",
         ]
+
+
+# ─── Claims & handover offices ────────────────────────────────────────────────
+
+class AdminHandoverOfficeSerializer(serializers.ModelSerializer):
+    """Offices as admins manage them, including inactive ones."""
+
+    class Meta:
+        model = HandoverOffice
+        fields = ["id", "name", "location", "hours", "phone", "is_active", "order"]
+
+
+class AdminClaimPostSerializer(serializers.ModelSerializer):
+    """The claimed report with everything an admin needs to judge the claim, hidden proof included."""
+
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    author = AdminAuthorProfileSerializer(read_only=True)
+    images = PostImageSerializer(many=True, read_only=True)
+    handover_office = HandoverOfficeSerializer(read_only=True)
+
+    class Meta:
+        model = Post
+        fields = [
+            "id",
+            "title",
+            "post_type",
+            "category_name",
+            "description",
+            "last_seen_place",
+            "last_seen_time",
+            "hidden_proof",
+            "reward_amount",
+            "custody_location",
+            "handover_office",
+            "status",
+            "author",
+            "images",
+            "created_at",
+        ]
+
+
+class AdminClaimSerializer(serializers.ModelSerializer):
+    claimant = AdminAuthorProfileSerializer(read_only=True)
+    post = AdminClaimPostSerializer(read_only=True)
+    office = HandoverOfficeSerializer(read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    handled_by_email = serializers.EmailField(source="handled_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = Claim
+        fields = [
+            "id",
+            "post",
+            "claimant",
+            "message",
+            "contact_phone",
+            "status",
+            "status_display",
+            "office",
+            "admin_note",
+            "handled_by_email",
+            "created_at",
+            "updated_at",
+            "resolved_at",
+        ]
+
+
+class AdminClaimActionSerializer(serializers.Serializer):
+    """DIRECT sends both people to an office; HANDED_OVER resolves the post; REJECT closes the claim."""
+
+    action = serializers.ChoiceField(choices=["DIRECT", "HANDED_OVER", "REJECT"])
+    office = serializers.PrimaryKeyRelatedField(
+        queryset=HandoverOffice.objects.filter(is_active=True), required=False, allow_null=True
+    )
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=1000)
+
+    def validate(self, attrs):
+        if attrs["action"] == "DIRECT" and not attrs.get("office"):
+            raise serializers.ValidationError({"office": "Choose the office both people should go to."})
+        if attrs["action"] == "REJECT" and not attrs.get("note", "").strip():
+            raise serializers.ValidationError({"note": "Tell the claimant why the claim was rejected."})
+        return attrs

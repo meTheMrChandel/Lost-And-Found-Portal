@@ -20,13 +20,15 @@ from apps.accounts.permissions import IsNotBanned, IsOwnerOrAdmin
 from apps.adminpanel.models import PostAuditLog
 from apps.notifications.events import (
     notify_admins_abuse_report,
+    notify_admins_new_claim,
+    notify_claimant_received,
     notify_admins_new_report,
     notify_author_auto_hidden,
     notify_owner_item_found,
     notify_reporter_received,
 )
 from apps.posts.lifecycle import new_expiry_date
-from apps.posts.models import Category, Post, PostImage, AbuseReport, SiteSettings
+from apps.posts.models import Category, Claim, HandoverOffice, Post, PostImage, AbuseReport, SiteSettings
 from apps.posts.serializers import (
     CategorySerializer,
     LostPostCreateSerializer,
@@ -37,6 +39,9 @@ from apps.posts.serializers import (
     FoundPostUpdateSerializer,
     PublicFeedPostSerializer,
     AbuseReportCreateSerializer,
+    ClaimCreateSerializer,
+    HandoverOfficeSerializer,
+    MyClaimSerializer,
 )
 
 MAX_IMAGES_ALLOWED = 5
@@ -178,7 +183,7 @@ class MyReportsListView(APIView):
     def get(self, request):
         posts = (
             Post.objects.filter(author=request.user)
-            .select_related("category")
+            .select_related("category", "handover_office")
             .prefetch_related("images")
             .order_by("-created_at")
         )
@@ -220,7 +225,7 @@ class OwnPostDetailView(APIView):
     def get_object(self, pk, user):
         try:
             post = (
-                Post.objects.select_related("category", "author")
+                Post.objects.select_related("category", "author", "handover_office")
                 .prefetch_related("images")
                 .get(pk=pk)
             )
@@ -450,7 +455,7 @@ class PublicFeedView(APIView):
 
         posts = (
             Post.objects.filter(base_filter & status_filter)
-            .select_related("category", "author")
+            .select_related("category", "author", "handover_office")
             .prefetch_related("images")
         )
 
@@ -525,7 +530,7 @@ class PostPublicDetailView(APIView):
     def get(self, request, pk):
         try:
             post = (
-                Post.objects.select_related("category", "author")
+                Post.objects.select_related("category", "author", "handover_office")
                 .prefetch_related("images")
                 .get(pk=pk)
             )
@@ -667,3 +672,78 @@ class PostRenewView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+class HandoverOfficeListView(APIView):
+    """
+    GET /api/v1/posts/offices/
+    The administration offices where found items are handed in and collected.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(responses={200: HandoverOfficeSerializer(many=True)})
+    def get(self, request):
+        offices = HandoverOffice.objects.filter(is_active=True)
+        return Response(
+            {"success": True, "data": HandoverOfficeSerializer(offices, many=True).data},
+            status=status.HTTP_200_OK,
+        )
+
+
+class PostClaimView(APIView):
+    """
+    POST /api/v1/posts/<id>/claim/
+    Claim a live post: on a found post "this is mine", on a lost post "I found this".
+    Every admin is notified with the full details and arranges the handover at an office.
+    """
+
+    permission_classes = [IsAuthenticated, IsNotBanned]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "post_create"
+
+    @extend_schema(request=ClaimCreateSerializer, responses={201: MyClaimSerializer})
+    def post(self, request, pk):
+        post = (
+            Post.objects.select_related("category", "author", "handover_office")
+            .filter(pk=pk)
+            .first()
+        )
+        if post is None or not post.is_public:
+            raise NotFound("This item is not on the public feed, so it can't be claimed.")
+        if post.author_id == request.user.id:
+            raise ValidationError("You can't claim your own report.")
+        if Claim.objects.filter(post=post, claimant=request.user, status__in=Claim.OPEN_STATUSES).exists():
+            raise ValidationError("You have already claimed this item. An admin will contact you.")
+
+        serializer = ClaimCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        claim = serializer.save(post=post, claimant=request.user)
+
+        notify_admins_new_claim(claim)
+        notify_claimant_received(claim)
+
+        return Response(
+            {
+                "success": True,
+                "message": "Claim sent. An admin will tell you which office to go to for the handover.",
+                "data": MyClaimSerializer(claim).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MyClaimsListView(APIView):
+    """
+    GET /api/v1/posts/claims/mine/
+    The signed-in student's claims and where each one stands.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: MyClaimSerializer(many=True)})
+    def get(self, request):
+        claims = Claim.objects.filter(claimant=request.user).select_related("post", "office")
+        return Response(
+            {"success": True, "data": MyClaimSerializer(claims, many=True).data},
+            status=status.HTTP_200_OK,
+        )

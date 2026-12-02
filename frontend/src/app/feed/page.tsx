@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiClient, getErrorMessage, mediaUrl } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
-import { Category, Post } from "@/types/post";
+import { Category, MyClaim, Post } from "@/types/post";
 import { useAuth } from "@/context/AuthContext";
+import { loginUrl } from "@/lib/redirect";
 import Logo from "@/components/Logo";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import HeaderAccount from "@/components/HeaderAccount";
@@ -50,6 +51,89 @@ function FeedContent() {
         // Gone from the feed (resolved or hidden): just show the feed
       });
   }, [linkedPostId]);
+
+  // Claim modal: "it's mine" on found posts, "I found it" on lost posts
+  const [claimingPost, setClaimingPost] = useState<Post | null>(null);
+  const [claimMessage, setClaimMessage] = useState("");
+  const [claimPhone, setClaimPhone] = useState("");
+  const [claimLoading, setClaimLoading] = useState(false);
+  const [claimError, setClaimError] = useState("");
+  const [claimDone, setClaimDone] = useState("");
+  // Open claims the signed-in student already made, by post id
+  const [myClaims, setMyClaims] = useState<Record<string, MyClaim>>({});
+
+  useEffect(() => {
+    if (!user) return;
+    apiClient<{ data?: MyClaim[] }>("/posts/claims/mine/")
+      .then((res) => {
+        const open: Record<string, MyClaim> = {};
+        for (const c of res.data ?? []) {
+          if (c.status === "pending" || c.status === "directed") open[c.post_id] = c;
+        }
+        setMyClaims(open);
+      })
+      .catch(() => {
+        // Not fatal: the server still refuses a second claim
+      });
+  }, [user]);
+
+  const openClaim = (post: Post) => {
+    setClaimingPost(post);
+    setActivePost(null);
+    setClaimMessage("");
+    setClaimPhone(user?.phone ?? "");
+    setClaimError("");
+    setClaimDone("");
+  };
+
+  const handleClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimingPost) return;
+    if (claimMessage.trim().length < 10) {
+      setClaimError("Please tell the admins a little more (at least 10 characters).");
+      return;
+    }
+    setClaimLoading(true);
+    setClaimError("");
+    try {
+      const res = await apiClient<{ message?: string; data: MyClaim }>(`/posts/${claimingPost.id}/claim/`, {
+        method: "POST",
+        data: { message: claimMessage.trim(), contact_phone: claimPhone.trim() },
+      });
+      setMyClaims((prev) => ({ ...prev, [claimingPost.id]: res.data }));
+      setClaimDone(res.message || "Claim sent. An admin will tell you which office to go to.");
+    } catch (err) {
+      setClaimError(getErrorMessage(err, "Failed to send your claim."));
+    } finally {
+      setClaimLoading(false);
+    }
+  };
+
+  const renderClaimAction = (post: Post) => {
+    const buttonClass =
+      "px-4 py-2 rounded-xl bg-[#047857] hover:bg-[#10B981] text-white text-xs font-bold transition-all";
+    if (!user) {
+      return (
+        <Link href={loginUrl(`/feed?post=${post.id}`)} className={buttonClass}>
+          Log in to claim
+        </Link>
+      );
+    }
+    if (user.registration_number === post.author_registration_number) return null;
+    const existing = myClaims[post.id];
+    if (existing) {
+      return (
+        <span className="text-[11px] font-semibold text-[#047857]">
+          {existing.office ? `Go to ${existing.office.name}` : "Claim sent to admins"}
+        </span>
+      );
+    }
+    return (
+      <button onClick={() => openClaim(post)} className={buttonClass}>
+        {post.post_type === "FOUND" ? "Claim: it's mine" : "Claim: I found it"}
+      </button>
+    );
+  };
 
   // Abuse report modal
   const [reportingPost, setReportingPost] = useState<Post | null>(null);
@@ -151,7 +235,11 @@ function FeedContent() {
     }
   };
 
-  const getCustodyLabel = (custody?: string) => {
+  const getCustodyLabel = (custody?: string, post?: Post) => {
+    const office = post?.handover_office;
+    if (office) {
+      return custody === "finder" ? `Being taken to ${office.name}` : `At ${office.name}`;
+    }
     switch (custody) {
       case "finder":
         return "With Finder";
@@ -388,7 +476,7 @@ function FeedContent() {
 
                     {post.post_type === "FOUND" && post.custody_location && (
                       <span className="inline-block mt-1 self-start px-2 py-0.5 rounded-md bg-[#047857]/10 text-[#047857] text-[10px] font-semibold">
-                        {getCustodyLabel(post.custody_location)}
+                        {getCustodyLabel(post.custody_location, post)}
                       </span>
                     )}
                   </div>
@@ -498,8 +586,11 @@ function FeedContent() {
                   <div>
                     <span className="text-[#6B7280] font-semibold">Custody Location: </span>
                     <span className="font-bold text-[#047857]">
-                      {getCustodyLabel(activePost.custody_location)}
+                      {getCustodyLabel(activePost.custody_location, activePost)}
                     </span>
+                    {activePost.handover_office?.location && (
+                      <span className="text-[#6B7280]"> · {activePost.handover_office.location}</span>
+                    )}
                   </div>
                 )}
                 {Number(activePost.reward_amount) > 0 && (
@@ -523,14 +614,124 @@ function FeedContent() {
                 🚩 Report Abuse
               </button>
 
-              <button
-                onClick={() => setActivePost(null)}
-                className="px-4 py-2 rounded-xl bg-[#1C1C1E] text-white text-xs font-bold"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setActivePost(null)}
+                  className="px-4 py-2 rounded-xl bg-[#FAF7F2] border border-[#E2DDD2] text-[#1C1C1E] text-xs font-bold"
+                >
+                  Close
+                </button>
+                {renderClaimAction(activePost)}
+              </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Claim Modal */}
+      {claimingPost && (
+        <div className="fixed inset-0 z-50 bg-[#1C1C1E]/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleClaim}
+            className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-[#E2DDD2] flex flex-col gap-4"
+          >
+            <div className="flex justify-between items-start gap-3">
+              <h3 className="font-serif text-xl font-bold text-[#1C1C1E]">
+                {claimingPost.post_type === "FOUND" ? "Claim" : "I found"}: {claimingPost.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setClaimingPost(null)}
+                className="text-xs text-[#6B7280]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {claimDone ? (
+              <>
+                <div className="p-3 rounded-xl bg-[#047857]/10 text-[#047857] text-xs font-semibold">
+                  {claimDone}
+                </div>
+                <p className="text-xs text-[#6B7280]">
+                  You&apos;ll get a notification telling you which administration office to go to. You can
+                  follow the claim from My Reports.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setClaimingPost(null)}
+                    className="px-5 py-2 rounded-xl bg-[#1C1C1E] text-white text-xs font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-[#6B7280]">
+                  {claimingPost.post_type === "FOUND"
+                    ? "Your claim goes to the campus admins with your profile details. They check it and send you to an administration office, where the item is handed over to you."
+                    : "Your claim goes to the campus admins with your profile details. They will send you to an administration office to hand the item in, and the office returns it to its owner."}
+                </p>
+
+                {claimError && (
+                  <div className="p-3 rounded-xl bg-[#D94F3B]/10 text-[#D94F3B] text-xs font-semibold">
+                    {claimError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#1C1C1E] mb-1">
+                    {claimingPost.post_type === "FOUND" ? "Why is it yours?" : "Where and when did you find it?"}{" "}
+                    <span className="text-[#D94F3B]">*</span>
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    placeholder={
+                      claimingPost.post_type === "FOUND"
+                        ? "Marks, stickers, what's inside, where and when you lost it..."
+                        : "Where you found it, when, and what it looks like..."
+                    }
+                    value={claimMessage}
+                    onChange={(e) => setClaimMessage(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E2DDD2] text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#1C1C1E] mb-1">
+                    Phone number (optional)
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="So the admin office can reach you"
+                    value={claimPhone}
+                    onChange={(e) => setClaimPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E2DDD2] text-xs"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setClaimingPost(null)}
+                    className="px-4 py-2 text-xs text-[#6B7280]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={claimLoading}
+                    className="px-5 py-2 rounded-xl bg-[#047857] hover:bg-[#10B981] text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {claimLoading ? "Sending..." : "Send claim to admins"}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
         </div>
       )}
 

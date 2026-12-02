@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import AbuseReport, Category, Post, PostImage, SiteSettings
+from .models import AbuseReport, Category, Claim, HandoverOffice, Post, PostImage, SiteSettings
 
 
 @admin.register(Category)
@@ -11,6 +11,19 @@ class CategoryAdmin(admin.ModelAdmin):
     list_display = ("slug", "name", "icon", "is_sensitive", "order")
     list_editable = ("order", "is_sensitive")
     ordering = ("order",)
+
+
+@admin.register(HandoverOffice)
+class HandoverOfficeAdmin(admin.ModelAdmin):
+    list_display = ("name", "location", "hours", "phone", "is_active", "order")
+    list_editable = ("is_active", "order")
+
+
+@admin.register(Claim)
+class ClaimAdmin(admin.ModelAdmin):
+    list_display = ("post", "claimant", "status", "office", "created_at")
+    list_filter = ("status",)
+    raw_id_fields = ("post", "claimant", "handled_by")
 
 
 @admin.register(SiteSettings)

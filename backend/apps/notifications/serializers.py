@@ -47,6 +47,8 @@ class NotificationSerializer(serializers.ModelSerializer):
 
     def get_action_url(self, obj: Notification):
         data = obj.data or {}
+        if data.get("claim_id"):
+            return "/admin/claims" if self._viewer_is_staff(obj) else "/my-reports"
         if data.get("event") == "possible_match" and data.get("found_post_id"):
             return f"/feed?post={data['found_post_id']}"
         url = ACTION_URLS.get(obj.notif_type)

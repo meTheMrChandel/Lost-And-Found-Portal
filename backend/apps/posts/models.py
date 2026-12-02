@@ -104,6 +104,45 @@ class SiteSettings(models.Model):
         return obj
 
 
+# ─── Handover Office ──────────────────────────────────────────────────────────
+
+class HandoverOffice(models.Model):
+    """
+    A campus administration office where found items are handed in and collected.
+
+    Every handover goes through one of these: finders hand items in, owners collect them.
+    """
+
+    name = models.CharField(_("name"), max_length=120)
+    location = models.CharField(_("building / room"), max_length=200, blank=True)
+    hours = models.CharField(_("opening hours"), max_length=120, blank=True)
+    phone = models.CharField(_("phone"), max_length=30, blank=True)
+    is_active = models.BooleanField(
+        _("active"),
+        default=True,
+        help_text=_("Inactive offices are not offered to finders or used for new handovers."),
+    )
+    order = models.PositiveSmallIntegerField(_("display order"), default=0)
+
+    class Meta:
+        verbose_name = _("handover office")
+        verbose_name_plural = _("handover offices")
+        ordering = ["order", "name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def full_label(self) -> str:
+        """Name with building and hours, as students are told where to go."""
+        label = self.name
+        if self.location:
+            label += f" ({self.location})"
+        if self.hours:
+            label += f", open {self.hours}"
+        return label
+
+
 # ─── Post ─────────────────────────────────────────────────────────────────────
 
 class Post(models.Model):
@@ -122,7 +161,8 @@ class Post(models.Model):
         REJECTED = "REJECTED", _("Rejected")
         INFO_REQUESTED = "INFO_REQUESTED", _("More info requested")
         EXPIRED = "EXPIRED", _("Expired")
-        RETURNED = "RETURNED", _("Returned")
+        # Shown as "Resolved": the item reached its owner and the post left the feed
+        RETURNED = "RETURNED", _("Resolved")
         HIDDEN = "HIDDEN", _("Hidden by admin")
 
     class CustodyLocation(models.TextChoices):
@@ -175,6 +215,14 @@ class Post(models.Model):
         max_length=20,
         choices=CustodyLocation.choices,
         blank=True,
+    )
+    # The administration office the finder hands the item in at
+    handover_office = models.ForeignKey(
+        "posts.HandoverOffice",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="found_posts",
     )
     inform_admin_privately = models.BooleanField(
         _("inform admin privately"),
@@ -289,6 +337,84 @@ class PostImage(models.Model):
 
     def __str__(self) -> str:
         return f"Image for {self.post}"
+
+
+# ─── Claim ────────────────────────────────────────────────────────────────────
+
+class Claim(models.Model):
+    """
+    A student saying a live post concerns them.
+
+    On a FOUND post the claimant says the item is theirs; on a LOST post the claimant
+    says they found it. An admin reviews the claim and sends both people to a handover
+    office, where the office hands the item over and the post is resolved.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Waiting for admin")
+        DIRECTED = "directed", _("Sent to an office")
+        HANDED_OVER = "handed_over", _("Handed over")
+        REJECTED = "rejected", _("Rejected")
+
+    OPEN_STATUSES = (Status.PENDING, Status.DIRECTED)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="claims")
+    claimant = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="claims",
+    )
+    message = models.TextField(
+        _("message"),
+        help_text=_("Why the item is theirs, or where and when they found it."),
+    )
+    contact_phone = models.CharField(_("contact phone"), max_length=30, blank=True)
+    status = models.CharField(
+        _("status"),
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    office = models.ForeignKey(
+        HandoverOffice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="claims",
+    )
+    admin_note = models.TextField(_("admin note"), blank=True)
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handled_claims",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("claim")
+        verbose_name_plural = _("claims")
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["post", "claimant"],
+                condition=models.Q(status__in=["pending", "directed"]),
+                name="one_open_claim_per_user_per_post",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Claim on {self.post} by {self.claimant} — {self.status}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN_STATUSES
 
 
 # ─── Abuse Report ──────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { apiClient, getErrorMessage, mediaUrl } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
-import { Post, PostStatus } from "@/types/post";
+import { MyClaim, Post, PostStatus, officeLabel } from "@/types/post";
 import Logo from "@/components/Logo";
 import InfoReplyForm from "@/components/InfoReplyForm";
 import Breadcrumbs from "@/components/Breadcrumbs";
@@ -32,6 +32,11 @@ function MyReportsContent() {
     refresh,
   } = useApiQuery<{ data?: Post[] }>(user ? "/posts/lost/my-reports/" : null, "Failed to load your reports.");
   const reports = reportsRes?.data ?? [];
+  const { data: claimsRes } = useApiQuery<{ data?: MyClaim[] }>(
+    user ? "/posts/claims/mine/" : null,
+    "Failed to load your claims."
+  );
+  const claims = claimsRes?.data ?? [];
   const error = actionError || loadError;
 
   const handleWithdraw = async (postId: string) => {
@@ -86,7 +91,7 @@ function MyReportsContent() {
       case "RETURNED":
         return (
           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#047857] text-white">
-            ★ RETURNED
+            ★ RESOLVED
           </span>
         );
       case "REJECTED":
@@ -216,7 +221,7 @@ function MyReportsContent() {
                       : "bg-white text-[#6B7280] hover:text-[#1C1C1E] border border-[#E2DDD2]"
                   }`}
                 >
-                  {tab.replace("_", " ")} ({count})
+                  {tab === "RETURNED" ? "RESOLVED" : tab.replace("_", " ")} ({count})
                 </button>
               );
             }
@@ -288,6 +293,12 @@ function MyReportsContent() {
                     📍 {report.last_seen_place}
                   </p>
 
+                  {report.handover_office && report.status !== "RETURNED" && (
+                    <p className="text-[11px] text-[#6B7280] mb-3">
+                      Handover office: <span className="font-semibold text-[#1C1C1E]">{report.handover_office.name}</span>
+                    </p>
+                  )}
+
                   {report.status === "APPROVED" && report.expires_at && (
                     <p className="text-[11px] text-[#6B7280] mb-3">
                       Listed until{" "}
@@ -321,6 +332,52 @@ function MyReportsContent() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+        {/* Claims the student made on other people's posts */}
+        {claims.length > 0 && (
+          <div className="flex flex-col gap-4">
+            <div>
+              <h2 className="font-serif text-2xl font-bold text-[#1C1C1E]">My Claims</h2>
+              <p className="text-sm text-[#6B7280]">
+                Items you claimed from the feed. An admin sends you to an administration office for the handover.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {claims.map((claim) => (
+                <div key={claim.id} className="bg-white rounded-3xl border border-[#E2DDD2] p-6 shadow-sm flex flex-col gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {claim.post_type === "FOUND" ? "You said it's yours" : "You said you found it"}
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-[#1C1C1E]">{claim.post_title}</h3>
+                  <p className="text-xs font-semibold text-[#1C1C1E]">
+                    {claim.status === "pending" && "Waiting for an admin to review your claim."}
+                    {claim.status === "directed" && claim.office && (
+                      <>
+                        {claim.post_type === "FOUND" ? "Collect it at " : "Hand it in at "}
+                        <span className="text-[#047857]">{officeLabel(claim.office)}</span>
+                        {claim.post_type === "FOUND" ? ". Bring your institute ID." : "."}
+                      </>
+                    )}
+                    {claim.status === "handed_over" && <span className="text-[#047857]">Handed over. Case resolved.</span>}
+                    {claim.status === "rejected" && <span className="text-[#D94F3B]">Claim closed.</span>}
+                  </p>
+                  {claim.status === "directed" && claim.office?.hours && (
+                    <p className="text-[11px] text-[#6B7280]">Open {claim.office.hours}</p>
+                  )}
+                  {claim.admin_note && (
+                    <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E2DDD2] text-[11px] text-[#1C1C1E]">
+                      <span className="font-bold text-[#047857] block mb-0.5">Admin Note:</span>
+                      {claim.admin_note}
+                    </div>
+                  )}
+                  <span className="pt-2 mt-auto border-t border-[#EFEAE0] text-[10px] text-[#6B7280]">
+                    Claimed on{" "}
+                    {new Date(claim.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </main>

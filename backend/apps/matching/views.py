@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsCampusAdmin, IsNotBanned
 from apps.adminpanel.models import PostAuditLog
+from apps.posts.claims import close_open_claims
 from apps.posts.models import Post
 from apps.matching.models import Match, MatchAuditLog
 from apps.matching.serializers import (
@@ -473,6 +474,7 @@ class AdminMatchCloseView(APIView):
                 new_status=Post.Status.RETURNED,
                 notes=f"Item handed over and case {match.id} closed.",
             )
+            close_open_claims(post, request.user)
 
         MatchAuditLog.objects.create(
             match=match,

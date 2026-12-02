@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiClient, getErrorMessage } from "@/lib/api";
 import { SiteSettings } from "@/types/auth";
+import HandoverOfficesEditor from "@/components/HandoverOfficesEditor";
 
 export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
@@ -259,6 +260,8 @@ export default function AdminSettingsPage() {
           </div>
         </form>
       )}
+
+      <HandoverOfficesEditor />
     </div>
   );
 }

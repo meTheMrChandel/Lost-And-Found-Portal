@@ -14,6 +14,40 @@ export interface PostImage {
   uploaded_at: string;
 }
 
+/** An administration office where found items are handed in and collected */
+export interface HandoverOffice {
+  id: number;
+  name: string;
+  location: string;
+  hours: string;
+  phone: string;
+  /** Admin endpoints only */
+  is_active?: boolean;
+  order?: number;
+}
+
+export function officeLabel(office: HandoverOffice): string {
+  return office.location ? `${office.name} (${office.location})` : office.name;
+}
+
+export type ClaimStatus = "pending" | "directed" | "handed_over" | "rejected";
+
+/** A student's own claim, as /posts/claims/mine/ returns it */
+export interface MyClaim {
+  id: string;
+  post_id: string;
+  post_title: string;
+  post_type: PostType;
+  message: string;
+  status: ClaimStatus;
+  status_display: string;
+  office: HandoverOffice | null;
+  admin_note: string;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
 export type PostType = "LOST" | "FOUND";
 
 export type PostStatus =
@@ -37,6 +71,7 @@ export interface Post {
   hidden_proof?: string;
   reward_amount: string | number;
   custody_location?: string;
+  handover_office?: HandoverOffice | null;
   inform_admin_privately?: boolean;
   status: PostStatus;
   admin_remarks?: string;

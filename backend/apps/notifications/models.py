@@ -22,6 +22,7 @@ class Notification(models.Model):
         POST_EXPIRING = "post_expiring", _("Post expiring soon")
         POST_EXPIRED = "post_expired", _("Post expired")
         REVIEW_OVERDUE = "review_overdue", _("Review overdue")
+        CLAIM = "claim", _("Claim update")
         GENERAL = "general", _("General")
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

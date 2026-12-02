@@ -17,6 +17,12 @@ from apps.adminpanel.views.abuse import (
     AdminAbuseReportResolveView,
 )
 from apps.adminpanel.views.stats import AdminStatisticsView
+from apps.adminpanel.views.claims import (
+    AdminClaimActionView,
+    AdminClaimListView,
+    AdminHandoverOfficeDetailView,
+    AdminHandoverOfficeListView,
+)
 from apps.matching.views import (
     AdminGenerateHandoverCodeView,
     AdminMatchActionView,
@@ -49,6 +55,12 @@ urlpatterns = [
     path("matches/<uuid:pk>/handover-code/generate/", AdminGenerateHandoverCodeView.as_view(), name="admin-panel-match-handover-generate"),
     path("matches/<uuid:pk>/handover-code/verify/", AdminVerifyHandoverCodeView.as_view(), name="admin-panel-match-handover-verify"),
     path("matches/<uuid:pk>/close/", AdminMatchCloseView.as_view(), name="admin-panel-match-close"),
+
+    # Claims and the offices where handovers happen
+    path("claims/", AdminClaimListView.as_view(), name="admin-claims-list"),
+    path("claims/<uuid:pk>/action/", AdminClaimActionView.as_view(), name="admin-claim-action"),
+    path("offices/", AdminHandoverOfficeListView.as_view(), name="admin-offices-list"),
+    path("offices/<int:pk>/", AdminHandoverOfficeDetailView.as_view(), name="admin-office-detail"),
 
     # Abuse Reports (Phase 4)
     path("abuse-reports/", AdminAbuseReportListView.as_view(), name="admin-abuse-reports-list"),

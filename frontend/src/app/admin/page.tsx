@@ -118,11 +118,11 @@ export default function AdminOverviewPage() {
           </span>
         </Link>
 
-        {/* Returned */}
+        {/* Resolved */}
         <div className="p-6 rounded-3xl bg-white border border-[#E2DDD2] shadow-sm flex flex-col justify-between">
           <div>
             <span className="text-xs font-bold text-[#6B7280] uppercase tracking-wider block mb-1">
-              Reports Returned
+              Reports Resolved
             </span>
             <span className="font-serif text-4xl font-bold text-[#047857]">
               {metric(stats?.posts.returned)}

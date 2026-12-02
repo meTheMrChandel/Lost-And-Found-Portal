@@ -229,20 +229,6 @@ export default function AdminMatchesPage() {
     }
   };
 
-  // Phase 6: Meeting Mode selection
-  const handleSetMeetingMode = async (matchId: string, mode: "direct" | "office") => {
-    try {
-      await apiClient(`/matching/${matchId}/meeting-mode/`, {
-        method: "POST",
-        body: JSON.stringify({ meeting_mode: mode }),
-      });
-      setSuccessMsg(`Meeting mode updated to: ${mode === "office" ? "Admin / Security Office" : "Direct Meet"}`);
-      refresh();
-    } catch (err) {
-      setError(getErrorMessage(err, "Failed to set meeting mode."));
-    }
-  };
-
   // Phase 6: Generate Handover Code
   const handleGenerateCode = async (matchId: string) => {
     setSubmittingAction(true);
@@ -576,29 +562,8 @@ export default function AdminMatchesPage() {
                 {/* Logistics Bar (Meeting Mode & Settlement Info) */}
                 <div className="px-6 py-2.5 bg-white border-b border-[#EFEAE0] flex flex-wrap items-center justify-between text-xs text-[#6B7280]">
                   <div className="flex items-center gap-3">
-                    <span className="font-semibold text-[#1C1C1E]">Meeting Mode:</span>
-                    <div className="inline-flex rounded-lg border border-[#EFEAE0] p-0.5 bg-[#FAF7F2]">
-                      <button
-                        onClick={() => handleSetMeetingMode(item.id, "office")}
-                        className={`px-2.5 py-0.5 rounded text-[11px] font-bold transition ${
-                          item.meeting_mode === "office"
-                            ? "bg-[#047857] text-white shadow-xs"
-                            : "text-[#6B7280] hover:text-[#1C1C1E]"
-                        }`}
-                      >
-                        🏛️ Via Office
-                      </button>
-                      <button
-                        onClick={() => handleSetMeetingMode(item.id, "direct")}
-                        className={`px-2.5 py-0.5 rounded text-[11px] font-bold transition ${
-                          item.meeting_mode === "direct"
-                            ? "bg-[#047857] text-white shadow-xs"
-                            : "text-[#6B7280] hover:text-[#1C1C1E]"
-                        }`}
-                      >
-                        🤝 Direct Meet
-                      </button>
-                    </div>
+                    <span className="font-semibold text-[#1C1C1E]">Handover:</span>
+                    <span>At an administration office. Students don&apos;t meet directly.</span>
                   </div>
 
                   {item.reward_amount_settled && Number(item.reward_amount_settled) > 0 && (

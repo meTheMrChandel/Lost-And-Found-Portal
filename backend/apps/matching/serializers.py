@@ -174,6 +174,14 @@ class MatchMeetingModeSerializer(serializers.Serializer):
         required=True,
     )
 
+    def validate_meeting_mode(self, value):
+        # Every handover goes through an administration office; students never meet directly
+        if value != Match.MeetingMode.OFFICE:
+            raise serializers.ValidationError(
+                "Handovers happen at an administration office, so students can't arrange to meet directly."
+            )
+        return value
+
 
 class MatchHandoverVerifySerializer(serializers.Serializer):
     code = serializers.CharField(min_length=4, max_length=20, required=True)

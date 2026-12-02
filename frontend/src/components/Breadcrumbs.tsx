@@ -15,6 +15,7 @@ const LABELS: Record<string, string> = {
   admin: "Admin",
   cases: "Case Queue",
   matches: "Match Queue",
+  claims: "Claims",
   "abuse-reports": "Abuse Reports",
   users: "User Moderation",
   invites: "Admin Invites",
