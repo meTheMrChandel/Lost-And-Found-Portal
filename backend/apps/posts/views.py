@@ -135,15 +135,15 @@ class LostPostCreateView(APIView):
                     f"File '{f.name}' is not an accepted image format (JPG, PNG, WEBP)."
                 )
 
-        post = serializer.save(
-            author=request.user,
-            post_type=Post.PostType.LOST,
-            status=Post.Status.PENDING,
-        )
-
-        # Attach images
-        if images:
-            _process_uploaded_images(post, images)
+        # A rejected or failed photo undoes the whole report, so a retry never leaves a duplicate
+        with transaction.atomic():
+            post = serializer.save(
+                author=request.user,
+                post_type=Post.PostType.LOST,
+                status=Post.Status.PENDING,
+            )
+            if images:
+                _process_uploaded_images(post, images)
 
         notify_admins_new_report(post)
         notify_reporter_received(post)
@@ -380,14 +380,15 @@ class FoundPostCreateView(APIView):
                     f"File '{f.name}' is not an accepted image format (JPG, PNG, WEBP)."
                 )
 
-        post = serializer.save(
-            author=request.user,
-            post_type=Post.PostType.FOUND,
-            status=Post.Status.PENDING,
-        )
-
-        if images:
-            _process_uploaded_images(post, images)
+        # A rejected or failed photo undoes the whole report, so a retry never leaves a duplicate
+        with transaction.atomic():
+            post = serializer.save(
+                author=request.user,
+                post_type=Post.PostType.FOUND,
+                status=Post.Status.PENDING,
+            )
+            if images:
+                _process_uploaded_images(post, images)
 
         notify_admins_new_report(post)
         # From someone else's sticker only the owner is told; the scanner gets no notification

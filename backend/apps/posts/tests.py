@@ -546,4 +546,52 @@ class TestPhase5FeedAndFoundReports:
         res_valid = client.post("/api/v1/posts/lost/", data=payload, format="multipart")
         assert res_valid.status_code == 201
 
+    def test_rejected_photo_leaves_no_report_behind(self, client, student_user):
+        """A photo that fails the signature check undoes the report instead of saving it without photos."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        client.force_authenticate(user=student_user)
+        payload = {
+            "title": "Lost Bicycle",
+            "category": "bicycle",
+            "last_seen_place": "Hostel",
+            "last_seen_time": "2026-10-20T10:00:00Z",
+            "description": "Red bicycle",
+            "images": [SimpleUploadedFile("fake.jpg", b"not an image at all", content_type="image/jpeg")],
+        }
+        res = client.post("/api/v1/posts/lost/", data=payload, format="multipart")
+        assert res.status_code == 400
+        assert not Post.objects.filter(author=student_user).exists()
+
+    @pytest.mark.parametrize(
+        "url,extra",
+        [
+            ("/api/v1/posts/lost/", {}),
+            ("/api/v1/posts/found/", {"custody_location": "finder"}),
+        ],
+    )
+    def test_large_photo_upload(self, client, student_user, settings, url, extra):
+        """Photos too big to keep in memory (over 2.5 MB) are temporary files; reports with them must still save."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        import io
+        from PIL import Image
+
+        # Every upload goes to a temporary file, exactly as a large phone photo does
+        settings.FILE_UPLOAD_MAX_MEMORY_SIZE = 1
+        client.force_authenticate(user=student_user)
+        buf = io.BytesIO()
+        Image.new("RGB", (100, 100), color="red").save(buf, format="JPEG")
+        payload = {
+            "title": "Phone photo report",
+            "category": "laptop",
+            "description": "Grey laptop",
+            "last_seen_place": "Library",
+            "last_seen_time": "2026-10-20T10:00:00Z",
+            "images": [SimpleUploadedFile("big.jpg", buf.getvalue(), content_type="image/jpeg")],
+            **extra,
+        }
+        res = client.post(url, data=payload, format="multipart")
+        assert res.status_code == 201, res.content
+        assert PostImage.objects.filter(post_id=res.json()["data"]["id"]).count() == 1
+
 

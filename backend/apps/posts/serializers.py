@@ -4,10 +4,24 @@ posts/serializers.py — Serializers for Categories, Posts, and Attachments.
 
 from datetime import timedelta
 from decimal import Decimal
+from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 from rest_framework import serializers
 
 from apps.posts.models import Category, Post, PostImage, AbuseReport
+
+
+def _form_fields(data) -> dict:
+    """
+    The submitted fields as a plain dict, without the uploaded photos.
+
+    QueryDict.copy() deep-copies every value, and Django keeps a photo over 2.5 MB in a
+    temporary file that cannot be copied, so reports with a large photo failed with a 500.
+    The views read the photos from request.FILES, so these serializers never need them.
+    """
+    if hasattr(data, "getlist"):
+        return {key: data.get(key) for key in data if not isinstance(data.get(key), UploadedFile)}
+    return dict(data)
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -67,7 +81,7 @@ class LostPostCreateSerializer(serializers.ModelSerializer):
 
     def to_internal_value(self, data):
         # Support mobile / frontend field aliases
-        mutable_data = data.copy() if hasattr(data, "copy") else dict(data)
+        mutable_data = _form_fields(data)
         if "campus_location" in mutable_data and "last_seen_place" not in mutable_data:
             mutable_data["last_seen_place"] = mutable_data["campus_location"]
         if "incident_date" in mutable_data and "last_seen_time" not in mutable_data:
@@ -295,7 +309,7 @@ class FoundPostCreateSerializer(serializers.ModelSerializer):
 
     def to_internal_value(self, data):
         # Support mobile / frontend field aliases
-        mutable_data = data.copy() if hasattr(data, "copy") else dict(data)
+        mutable_data = _form_fields(data)
         if "campus_location" in mutable_data and "last_seen_place" not in mutable_data:
             mutable_data["last_seen_place"] = mutable_data["campus_location"]
         if "incident_date" in mutable_data and "last_seen_time" not in mutable_data:
