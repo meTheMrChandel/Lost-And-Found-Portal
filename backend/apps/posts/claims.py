@@ -103,7 +103,8 @@ def _dismiss_open_matches(post: Post, admin) -> None:
 def hand_over_claim(claim: Claim, admin, note: str = "") -> Claim:
     """The office handed the item over: resolve the post and take it off the public feed."""
     with transaction.atomic():
-        claim = Claim.objects.select_for_update().select_related("post", "office").get(pk=claim.pk)
+        # Lock only the claim: Postgres refuses FOR UPDATE on the outer-joined (nullable) office
+        claim = Claim.objects.select_for_update(of=("self",)).select_related("post", "office").get(pk=claim.pk)
         _require_open(claim)
         if claim.status != Claim.Status.DIRECTED:
             raise ValidationError(
